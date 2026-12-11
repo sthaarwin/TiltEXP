@@ -76,6 +76,8 @@ class MainActivity : ComponentActivity() {
     private val scanning = mutableStateOf(false)
     private val showAllDevices = mutableStateOf(false)
     private val scanMessage = mutableStateOf<String?>(null)
+    private val scanHandler = Handler(Looper.getMainLooper())
+    private var scanTimeout: Runnable? = null
     private var activeMidiDevice: MidiDevice? = null
     private var screenDimmed = false
     private var originalBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
@@ -105,8 +107,15 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun onScanFailed(errorCode: Int) {
-            scanning.value = false
-            scanMessage.value = "Bluetooth scan failed (code $errorCode)."
+            if (errorCode == ScanCallback.SCAN_FAILED_ALREADY_STARTED) {
+                scanning.value = true
+                scanMessage.value = "A scan is already running; continuing it."
+                scheduleScanTimeout()
+            } else {
+                cancelScanTimeout()
+                scanning.value = false
+                scanMessage.value = "Bluetooth scan failed (code $errorCode)."
+            }
         }
     }
 
@@ -158,6 +167,7 @@ class MainActivity : ComponentActivity() {
         }
 
     private fun startScan() {
+        if (scanning.value) return
         val adapter = bluetoothAdapter
         if (adapter == null) {
             scanMessage.value = "Bluetooth is not available on this device."
@@ -184,19 +194,22 @@ class MainActivity : ComponentActivity() {
             )
         }
         try {
-            scanner.startScan(filters, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scanCallback)
             scanning.value = true
-            Handler(Looper.getMainLooper()).postDelayed({ stopScan() }, SCAN_DURATION_MS)
+            scanner.startScan(filters, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scanCallback)
+            scheduleScanTimeout()
         } catch (exception: SecurityException) {
+            cancelScanTimeout()
             scanning.value = false
             scanMessage.value = "Bluetooth scan permission was denied."
         } catch (exception: IllegalStateException) {
+            cancelScanTimeout()
             scanning.value = false
             scanMessage.value = "Bluetooth scanning could not be started: ${exception.message}"
         }
     }
 
     private fun stopScan() {
+        cancelScanTimeout()
         if (!scanning.value) return
         try {
             bluetoothAdapter?.bluetoothLeScanner?.stopScan(scanCallback)
@@ -205,6 +218,21 @@ class MainActivity : ComponentActivity() {
         } finally {
             scanning.value = false
         }
+    }
+
+    private fun scheduleScanTimeout() {
+        cancelScanTimeout()
+        val timeout = Runnable {
+            scanTimeout = null
+            stopScan()
+        }
+        scanTimeout = timeout
+        scanHandler.postDelayed(timeout, SCAN_DURATION_MS)
+    }
+
+    private fun cancelScanTimeout() {
+        scanTimeout?.let(scanHandler::removeCallbacks)
+        scanTimeout = null
     }
 
     private fun addDevice(result: ScanResult) {
