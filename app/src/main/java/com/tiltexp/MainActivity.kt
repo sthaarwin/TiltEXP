@@ -44,6 +44,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -343,6 +344,8 @@ private fun TiltExpScreen(
     val liveState by PedalRuntime.state.collectAsStateWithLifecycle()
     val settings by SettingsStore.settings.collectAsStateWithLifecycle()
     var dimmed by remember { mutableStateOf(false) }
+    var midiTestMessage by remember { mutableStateOf<String?>(null) }
+    var calibrationMessage by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(liveState.connectedDeviceName) {
         val activity = context as? Activity
@@ -390,6 +393,22 @@ private fun TiltExpScreen(
                         onDimScreen()
                     }) { Text(if (dimmed) "Restore brightness" else "Dim screen") }
                 }
+                if (liveState.connectedDeviceName != null) {
+                    OutlinedButton(
+                        onClick = {
+                            midiTestMessage = if (
+                                PedalRuntime.sendControlChange(settings.channel, settings.ccNumber, 64)
+                            ) {
+                                "Test CC accepted by Android MIDI: channel ${settings.channel}, CC ${settings.ccNumber}, value 64. This does not confirm pedal receipt."
+                            } else {
+                                "No active MIDI output port. Reconnect to the pedal."
+                            }
+                        },
+                    ) {
+                        Text("Send test CC 64")
+                    }
+                    midiTestMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
                 if (scanning) Text("Scanning…")
                 if (scanMessage != null) Text(scanMessage, color = MaterialTheme.colorScheme.error)
                 if (devices.isEmpty()) Text("No devices found yet.")
@@ -423,21 +442,67 @@ private fun TiltExpScreen(
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Calibration & MIDI", style = MaterialTheme.typography.titleLarge)
+                Text("Choose the tilt direction while holding the phone in portrait:")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(
+                        selected = settings.tiltAxis == TiltAxis.Y,
+                        onClick = {
+                            if (settings.tiltAxis != TiltAxis.Y) {
+                                SettingsStore.update {
+                                    it.copy(
+                                        tiltAxis = TiltAxis.Y,
+                                        heelDownValue = -25f,
+                                        toeDownValue = 25f,
+                                    )
+                                }
+                                calibrationMessage = "Axis changed. Recalibrate heel and toe at opposite tilt limits."
+                            }
+                        },
+                    )
+                    Text("Top/bottom")
+                    RadioButton(
+                        selected = settings.tiltAxis == TiltAxis.X,
+                        onClick = {
+                            if (settings.tiltAxis != TiltAxis.X) {
+                                SettingsStore.update {
+                                    it.copy(
+                                        tiltAxis = TiltAxis.X,
+                                        heelDownValue = -25f,
+                                        toeDownValue = 25f,
+                                    )
+                                }
+                                calibrationMessage = "Axis changed. Recalibrate heel and toe at opposite tilt limits."
+                            }
+                        },
+                    )
+                    Text("Left/right")
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = {
-                            SettingsStore.update { it.copy(heelDownValue = liveState.filteredTiltDegrees) }
+                            if (kotlin.math.abs(liveState.filteredTiltDegrees - settings.toeDownValue) < MIN_CALIBRATION_RANGE_DEGREES) {
+                                calibrationMessage = "Move to the heel limit, at least ${MIN_CALIBRATION_RANGE_DEGREES.toInt()}° from the toe setting."
+                            } else {
+                                SettingsStore.update { it.copy(heelDownValue = liveState.filteredTiltDegrees) }
+                                calibrationMessage = null
+                            }
                         },
                         modifier = Modifier.weight(1f),
                     ) { Text("Set Heel (0)") }
                     Button(
                         onClick = {
-                            SettingsStore.update { it.copy(toeDownValue = liveState.filteredTiltDegrees) }
+                            if (kotlin.math.abs(liveState.filteredTiltDegrees - settings.heelDownValue) < MIN_CALIBRATION_RANGE_DEGREES) {
+                                calibrationMessage = "Move to the toe limit, at least ${MIN_CALIBRATION_RANGE_DEGREES.toInt()}° from the heel setting."
+                            } else {
+                                SettingsStore.update { it.copy(toeDownValue = liveState.filteredTiltDegrees) }
+                                calibrationMessage = null
+                            }
                         },
                         modifier = Modifier.weight(1f),
                     ) { Text("Set Toe (127)") }
                 }
                 val calibrationRange = kotlin.math.abs(settings.toeDownValue - settings.heelDownValue)
+                calibrationMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (calibrationRange < 8f) {
                     Text(
                         "Calibration range is only ${"%.1f".format(calibrationRange)}°. CC may stay at 0 or 127. Recalibrate at widely separated heel/toe angles.",
@@ -492,6 +557,8 @@ private fun TiltExpScreen(
         Spacer(Modifier.height(8.dp))
     }
 }
+
+private const val MIN_CALIBRATION_RANGE_DEGREES = 8f
 
 @Composable
 private fun NumberInput(

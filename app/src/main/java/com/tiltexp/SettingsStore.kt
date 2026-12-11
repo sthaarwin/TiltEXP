@@ -5,9 +5,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+enum class TiltAxis {
+    X,
+    Y,
+}
+
 data class PedalSettings(
     val heelDownValue: Float = -25f,
     val toeDownValue: Float = 25f,
+    val tiltAxis: TiltAxis = TiltAxis.Y,
     val inverted: Boolean = false,
     val smoothingAlpha: Float = 0.2f,
     val channel: Int = 1,
@@ -19,6 +25,7 @@ object SettingsStore {
     private const val PREFS_NAME = "tiltexp_settings"
     private const val KEY_HEEL = "heel"
     private const val KEY_TOE = "toe"
+    private const val KEY_TILT_AXIS = "tilt_axis"
     private const val KEY_INVERTED = "inverted"
     private const val KEY_ALPHA = "alpha"
     private const val KEY_CHANNEL = "channel"
@@ -37,6 +44,10 @@ object SettingsStore {
         mutableSettings.value = PedalSettings(
             heelDownValue = preferences.getFloat(KEY_HEEL, -25f),
             toeDownValue = preferences.getFloat(KEY_TOE, 25f),
+            tiltAxis = when (preferences.getString(KEY_TILT_AXIS, TiltAxis.Y.name)) {
+                TiltAxis.X.name -> TiltAxis.X
+                else -> TiltAxis.Y
+            },
             inverted = preferences.getBoolean(KEY_INVERTED, false),
             smoothingAlpha = preferences.getFloat(KEY_ALPHA, 0.2f).coerceIn(0.01f, 1f),
             channel = preferences.getInt(KEY_CHANNEL, 1).coerceIn(1, 16),
@@ -61,6 +72,7 @@ object SettingsStore {
         preferences.edit()
             .putFloat(KEY_HEEL, updated.heelDownValue)
             .putFloat(KEY_TOE, updated.toeDownValue)
+            .putString(KEY_TILT_AXIS, updated.tiltAxis.name)
             .putBoolean(KEY_INVERTED, updated.inverted)
             .putFloat(KEY_ALPHA, updated.smoothingAlpha)
             .putInt(KEY_CHANNEL, updated.channel)

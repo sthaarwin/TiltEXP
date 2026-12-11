@@ -55,10 +55,18 @@ class PedalService : Service(), SensorEventListener {
         val x = event.values[0]
         val y = event.values[1]
         val z = event.values[2]
-        val pitchDegrees = Math.toDegrees(
-            kotlin.math.atan2((-x).toDouble(), kotlin.math.sqrt((y * y + z * z).toDouble())),
-        ).toFloat()
         val settings = SettingsStore.settings.value
+        val tiltAxisGravity = when (settings.tiltAxis) {
+            TiltAxis.X -> -x
+            TiltAxis.Y -> y
+        }
+        val perpendicularMagnitude = when (settings.tiltAxis) {
+            TiltAxis.X -> kotlin.math.sqrt((y * y + z * z).toDouble())
+            TiltAxis.Y -> kotlin.math.sqrt((x * x + z * z).toDouble())
+        }
+        val pitchDegrees = Math.toDegrees(
+            kotlin.math.atan2(tiltAxisGravity.toDouble(), perpendicularMagnitude),
+        ).toFloat()
         val previous = filteredPitch
         val filtered = if (previous == null) pitchDegrees else {
             previous + settings.smoothingAlpha * (pitchDegrees - previous)
