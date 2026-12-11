@@ -97,11 +97,11 @@ class MainActivity : ComponentActivity() {
 
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
-            addDevice(result.device)
+            addDevice(result)
         }
 
         override fun onBatchScanResults(results: MutableList<ScanResult>) {
-            results.forEach { addDevice(it.device) }
+            results.forEach(::addDevice)
         }
 
         override fun onScanFailed(errorCode: Int) {
@@ -207,14 +207,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun addDevice(device: BluetoothDevice) {
+    private fun addDevice(result: ScanResult) {
+        val device = result.device
+        val advertisedName = result.scanRecord?.deviceName?.takeIf { it.isNotBlank() }
         val name = try {
-            device.name?.takeIf { it.isNotBlank() } ?: "Unknown device"
+            advertisedName ?: device.name?.takeIf { it.isNotBlank() } ?: "Unnamed BLE device"
         } catch (_: SecurityException) {
-            "Bluetooth device"
+            advertisedName ?: "Unnamed BLE device"
         }
-        if (devices.none { it.device.address == device.address }) {
+        val existingIndex = devices.indexOfFirst { it.device.address == device.address }
+        if (existingIndex < 0) {
             devices.add(DiscoveredDevice(device, name))
+        } else if (devices[existingIndex].displayName == "Unnamed BLE device" && name != "Unnamed BLE device") {
+            devices[existingIndex] = DiscoveredDevice(device, name)
         }
     }
 
@@ -230,7 +235,7 @@ class MainActivity : ComponentActivity() {
         try {
             midiManager.openBluetoothDevice(entry.device, { midiDevice ->
                 if (midiDevice == null) {
-                    scanMessage.value = "Could not open this device as a BLE-MIDI endpoint."
+                    scanMessage.value = "Android did not recognize this device as BLE-MIDI. A Bluetooth Settings connection alone does not open an app MIDI port."
                     return@openBluetoothDevice
                 }
                 openMidiInput(midiDevice, entry.displayName)
@@ -335,6 +340,12 @@ private fun TiltExpScreen(
                     Text(if (liveState.connectedDeviceName == null) "Disconnected" else "Connected")
                 }
                 liveState.connectedDeviceName?.let { Text(it) }
+                if (liveState.connectedDeviceName == null) {
+                    Text(
+                        "Connected here means TiltExp has opened a BLE-MIDI port. Pairing or connecting in Android Settings alone is not enough.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Show all nearby BLE devices", modifier = Modifier.weight(1f))
                     Switch(checked = showAllDevices, onCheckedChange = onShowAllDevicesChanged)
