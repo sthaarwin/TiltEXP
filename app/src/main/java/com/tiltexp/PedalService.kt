@@ -74,6 +74,10 @@ class PedalService : Service(), SensorEventListener {
         if (previousSent == null || kotlin.math.abs(mappedValue - previousSent) >= settings.deadband) {
             if (PedalRuntime.sendControlChange(settings.channel, settings.ccNumber, mappedValue)) {
                 lastSentValue = mappedValue
+            } else if (PedalRuntime.state.value.connectedDeviceName != null) {
+                val error = PedalRuntime.state.value.error ?: "MIDI output failed."
+                PedalRuntime.detach(error)
+                stopSelf()
             }
         }
     }

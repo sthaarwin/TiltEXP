@@ -77,20 +77,11 @@ class MainActivity : ComponentActivity() {
     private val showAllDevices = mutableStateOf(false)
     private val scanMessage = mutableStateOf<String?>(null)
     private var activeMidiDevice: MidiDevice? = null
-    private var activeInputPortNumber: Int? = null
     private var screenDimmed = false
     private var originalBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
     private val midiDeviceCallback = object : MidiManager.DeviceCallback() {
         override fun onDeviceRemoved(info: MidiDeviceInfo) {
             if (activeMidiDevice?.info?.id == info.id) disconnect("MIDI device disconnected.")
-        }
-
-        override fun onDeviceStatusChanged(status: android.media.midi.MidiDeviceStatus) {
-            val current = activeMidiDevice ?: return
-            val portNumber = activeInputPortNumber ?: return
-            if (status.deviceInfo.id == current.info.id && !status.isInputPortOpen(portNumber)) {
-                disconnect("MIDI device disconnected.")
-            }
         }
     }
 
@@ -267,7 +258,6 @@ class MainActivity : ComponentActivity() {
             }
             activeMidiDevice?.close()
             activeMidiDevice = device
-            activeInputPortNumber = inputPortInfo.portNumber
             PedalRuntime.attach(name, inputPort)
             ContextCompat.startForegroundService(this, Intent(this, PedalService::class.java))
             scanMessage.value = null
@@ -283,7 +273,6 @@ class MainActivity : ComponentActivity() {
     private fun disconnect(message: String) {
         activeMidiDevice?.close()
         activeMidiDevice = null
-        activeInputPortNumber = null
         PedalRuntime.detach(message)
         stopService(Intent(this, PedalService::class.java))
     }
