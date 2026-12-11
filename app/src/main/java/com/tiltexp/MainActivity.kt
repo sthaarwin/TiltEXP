@@ -413,6 +413,7 @@ private fun TiltExpScreen(
                     modifier = Modifier.fillMaxWidth().height(12.dp),
                 )
                 Text("CC output: ${liveState.ccValue} / 127")
+                Text("MIDI channel ${settings.channel} · CC ${settings.ccNumber}")
                 Text("Raw tilt: ${"%.1f".format(liveState.rawTiltDegrees)}°")
                 Text("Filtered tilt: ${"%.1f".format(liveState.filteredTiltDegrees)}°")
                 liveState.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -435,6 +436,21 @@ private fun TiltExpScreen(
                         },
                         modifier = Modifier.weight(1f),
                     ) { Text("Set Toe (127)") }
+                }
+                val calibrationRange = kotlin.math.abs(settings.toeDownValue - settings.heelDownValue)
+                if (calibrationRange < 8f) {
+                    Text(
+                        "Calibration range is only ${"%.1f".format(calibrationRange)}°. CC may stay at 0 or 127. Recalibrate at widely separated heel/toe angles.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            SettingsStore.update {
+                                it.copy(heelDownValue = -25f, toeDownValue = 25f)
+                            }
+                        },
+                    ) { Text("Reset calibration range") }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Invert direction", modifier = Modifier.weight(1f))

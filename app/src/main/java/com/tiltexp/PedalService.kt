@@ -11,6 +11,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 
 class PedalService : Service(), SensorEventListener {
@@ -18,6 +19,8 @@ class PedalService : Service(), SensorEventListener {
     private var accelerometer: Sensor? = null
     private var filteredPitch: Float? = null
     private var lastSentValue: Int? = null
+    private var midiAttachedAtMillis = 0L
+    private var lastStartupRefreshAtMillis = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -42,6 +45,8 @@ class PedalService : Service(), SensorEventListener {
         sensorManager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
         filteredPitch = null
         lastSentValue = null
+        midiAttachedAtMillis = SystemClock.elapsedRealtime()
+        lastStartupRefreshAtMillis = 0L
         return START_STICKY
     }
 
@@ -70,10 +75,22 @@ class PedalService : Service(), SensorEventListener {
             if (settings.inverted) 127 - it else it
         }
         PedalRuntime.updateSensor(pitchDegrees, filtered, mappedValue)
+        val now = SystemClock.elapsedRealtime()
+        val connectedFor = now - midiAttachedAtMillis
+        if (connectedFor < STARTUP_SEND_DELAY_MS) return
+
         val previousSent = lastSentValue
-        if (previousSent == null || kotlin.math.abs(mappedValue - previousSent) >= settings.deadband) {
+        val valueChanged = previousSent == null ||
+            kotlin.math.abs(mappedValue - previousSent) >= settings.deadband
+        val startupRefreshDue = connectedFor < STARTUP_RETRY_WINDOW_MS &&
+            (lastStartupRefreshAtMillis == 0L ||
+                now - lastStartupRefreshAtMillis >= STARTUP_REFRESH_INTERVAL_MS)
+        if (valueChanged || startupRefreshDue) {
             if (PedalRuntime.sendControlChange(settings.channel, settings.ccNumber, mappedValue)) {
                 lastSentValue = mappedValue
+                if (connectedFor < STARTUP_RETRY_WINDOW_MS) {
+                    lastStartupRefreshAtMillis = now
+                }
             } else if (PedalRuntime.state.value.connectedDeviceName != null) {
                 val error = PedalRuntime.state.value.error ?: "MIDI output failed."
                 PedalRuntime.detach(error)
@@ -114,5 +131,8 @@ class PedalService : Service(), SensorEventListener {
     companion object {
         private const val CHANNEL_ID = "tiltexp_pedal"
         private const val NOTIFICATION_ID = 101
+        private const val STARTUP_SEND_DELAY_MS = 1_200L
+        private const val STARTUP_REFRESH_INTERVAL_MS = 250L
+        private const val STARTUP_RETRY_WINDOW_MS = 4_000L
     }
 }
